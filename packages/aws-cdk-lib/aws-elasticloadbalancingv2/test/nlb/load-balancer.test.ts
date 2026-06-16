@@ -1,5 +1,6 @@
 import { Match, Template } from '../../../assertions';
 import * as ec2 from '../../../aws-ec2';
+import * as logs from '../../../aws-logs';
 import { IpAddressType } from '../../../aws-opensearchservice/lib/domain';
 import * as route53 from '../../../aws-route53';
 import * as s3 from '../../../aws-s3';
@@ -478,6 +479,68 @@ describe('tests', () => {
         ],
       },
     });
+  });
+
+  test('nlb access logging to cloudwatch', () => {
+    // GIVEN
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, undefined, { env: { region: 'us-east-1' } });
+    const vpc = new ec2.Vpc(stack, 'Stack');
+    const logGroup = new logs.LogGroup(stack, 'AccessLoggingLogGroup');
+    const lb = new elbv2.NetworkLoadBalancer(stack, 'LB', { vpc });
+
+    // WHEN
+    lb.logAccessLogsToCloudWatch(logGroup);
+
+    // THEN
+    const template = Template.fromStack(stack);
+
+    // delivery source references the NLB
+    template.hasResourceProperties('AWS::Logs::DeliverySource', {
+      LogType: 'ACCESS_LOGS',
+      ResourceArn: { Ref: 'LB8A12904C' },
+    });
+
+    // delivery destination references the log group
+    template.hasResourceProperties('AWS::Logs::DeliveryDestination', {
+      DeliveryDestinationType: 'CWL',
+      DestinationResourceArn: { 'Fn::GetAtt': ['AccessLoggingLogGroupBEFA282A', 'Arn'] },
+    });
+
+    // delivery links source -> destination
+    template.hasResourceProperties('AWS::Logs::Delivery', {
+      DeliverySourceName: Match.anyValue(),
+      DeliveryDestinationArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('AccessLoggingLogGroupDeliveryDest.*'), 'Arn'] },
+    });
+
+    // log group resource policy permits the delivery service principal
+    template.hasResourceProperties('AWS::Logs::ResourcePolicy', {
+      PolicyDocument: Match.serializedJson(Match.objectLike({
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: 'Allow',
+            Principal: { Service: 'delivery.logs.amazonaws.com' },
+          }),
+        ]),
+      })),
+    });
+  });
+
+  test('works on imported log group', () => {
+    // GIVEN
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, undefined, { env: { region: 'us-east-1' } });
+    const vpc = new ec2.Vpc(stack, 'Stack');
+    const logGroup = logs.LogGroup.fromLogGroupName(stack, 'ImportedLogGroup', 'imported-log-group');
+    const lb = new elbv2.NetworkLoadBalancer(stack, 'LB', { vpc });
+
+    // WHEN
+    lb.logAccessLogsToCloudWatch(logGroup);
+
+    // THEN
+    Template.fromStack(stack).resourceCountIs('AWS::Logs::DeliverySource', 1);
+    Template.fromStack(stack).resourceCountIs('AWS::Logs::DeliveryDestination', 1);
+    Template.fromStack(stack).resourceCountIs('AWS::Logs::Delivery', 1);
   });
 
   test('Access logging on imported bucket', () => {

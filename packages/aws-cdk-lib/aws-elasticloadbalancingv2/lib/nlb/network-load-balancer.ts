@@ -3,6 +3,7 @@ import type { BaseNetworkListenerProps } from './network-listener';
 import { NetworkListener } from './network-listener';
 import * as cloudwatch from '../../../aws-cloudwatch';
 import * as ec2 from '../../../aws-ec2';
+import * as logs from '../../../aws-logs';
 import * as cxschema from '../../../cloud-assembly-schema';
 import { FeatureFlags, Lazy, Names, Resource, Token } from '../../../core';
 import { ValidationError } from '../../../core/lib/errors';
@@ -366,6 +367,10 @@ export class NetworkLoadBalancer extends BaseLoadBalancer implements INetworkLoa
       this.setAttribute('zonal_shift.config.enabled', props.zonalShift ? 'true' : 'false');
     }
     this._enforceSecurityGroupInboundRulesOnPrivateLinkTraffic = props.enforceSecurityGroupInboundRulesOnPrivateLinkTraffic;
+  }
+
+  public logAccessLogsToCloudWatch(logGroup: logs.ILogGroup) {
+    
   }
 
   public get enforceSecurityGroupInboundRulesOnPrivateLinkTraffic(): string | undefined {
